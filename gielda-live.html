@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Giełda na żywo – Nasdaq 100 · S&amp;P 500 · VIX</title>
+<style>
+  :root {
+    --bg: #0d1117; --card: #161b22; --panel: #11161d; --border: #30363d;
+    --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff;
+    --green: #3fb950; --red: #f85149; --yellow: #d29922;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text); font-size: 13px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  }
+  header {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+    gap: 8px 16px; padding: 8px 16px; border-bottom: 1px solid var(--border);
+  }
+  h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  h1 span { color: var(--muted); font-weight: 400; font-size: 13px; margin-left: 6px; }
+  .status { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; font-size: 12px; color: var(--muted); }
+  .status b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
+  .dot.open { background: var(--green); box-shadow: 0 0 6px var(--green); }
+  .dot.closed { background: var(--red); }
+  .dot.pre { background: var(--yellow); }
+  button.refresh {
+    background: var(--bg); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 4px 10px; font-size: 12px; cursor: pointer;
+  }
+  button.refresh:hover { border-color: var(--accent); }
+
+  main { max-width: 1600px; margin: 0 auto; padding: 10px 16px; display: grid; gap: 10px; }
+  .row { display: grid; gap: 10px; }
+  .row.quotes { grid-template-columns: repeat(3, 1fr); }
+  .row.inds { grid-template-columns: repeat(4, 1fr); }
+  @media (max-width: 1100px) { .row.inds { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 760px) { .row.quotes, .row.inds { grid-template-columns: 1fr; } }
+  .box { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+  .box-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .box-head h3 { margin: 0; font-size: 13px; color: var(--muted); font-weight: 600; }
+  .meta { font-size: 11px; color: var(--muted); }
+
+  .q-line { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-top: 2px; }
+  .q-price { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .q-chg { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .q-tech { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; margin-top: 6px; font-size: 12px; color: var(--muted); }
+  .q-tech b { color: var(--text); font-variant-numeric: tabular-nums; margin-right: 6px; }
+
+  .up { color: var(--green) !important; }
+  .down { color: var(--red) !important; }
+  .warn { color: var(--yellow) !important; }
+
+  .gauge { position: relative; height: 6px; margin: 8px 0 2px; }
+  .zones { display: grid; height: 100%; border-radius: 3px; overflow: hidden; }
+  .zones.rsi { grid-template-columns: 30fr 40fr 30fr; }
+  .zones.rsi i:nth-child(1) { background: rgba(63,185,80,.55); }
+  .zones.rsi i:nth-child(2) { background: #30363d; }
+  .zones.rsi i:nth-child(3) { background: rgba(248,81,73,.55); }
+  .zones.vix { grid-template-columns: 15fr 5fr 15fr 15fr; }
+  .zones.vix i:nth-child(1) { background: rgba(248,81,73,.45); }
+  .zones.vix i:nth-child(2) { background: rgba(210,153,34,.45); }
+  .zones.vix i:nth-child(3) { background: rgba(210,153,34,.45); }
+  .zones.vix i:nth-child(4) { background: rgba(63,185,80,.45); }
+  .zones.ind { grid-template-columns: 1fr 1fr 1fr; }
+  .zones.ind i:nth-child(1) { background: rgba(63,185,80,.5); }
+  .zones.ind i:nth-child(2) { background: rgba(210,153,34,.55); }
+  .zones.ind i:nth-child(3) { background: rgba(248,81,73,.55); }
+  .marker {
+    position: absolute; top: -3px; width: 3px; height: 12px; background: var(--text);
+    border-radius: 2px; transform: translateX(-50%); display: none; transition: left .4s ease;
+  }
+  .ticks { position: relative; height: 12px; font-size: 10px; color: var(--muted); }
+  .ticks span { position: absolute; transform: translateX(-50%); }
+  .ticks span:first-child { left: 0; transform: none; }
+  .ticks span:last-child { right: 0; transform: none; }
+
+  .ind-head { display: flex; justify-content: space-between; align-items: baseline; }
+  .ind-head h3 { margin: 0; font-size: 13px; font-weight: 600; }
+  .ind-head h3 .tag { font-size: 11px; padding: 1px 6px; border-radius: 4px; margin-right: 6px; }
+  .tag.buy { background: rgba(63,185,80,.18); color: var(--green); }
+  .tag.sell { background: rgba(248,81,73,.18); color: var(--red); }
+  .ind-main { display: flex; align-items: baseline; gap: 8px; margin-top: 4px; }
+  .ind-total { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .ind-pts { font-size: 11px; color: var(--muted); }
+  .ind-level { font-size: 12px; font-weight: 600; }
+  .parts { display: grid; gap: 3px; margin-top: 6px; }
+  .part { display: grid; grid-template-columns: 74px 62px 1fr 30px; align-items: center; gap: 6px; font-size: 12px; cursor: help; }
+  .part .pl { color: var(--muted); white-space: nowrap; }
+  .part .pin { font-variant-numeric: tabular-nums; text-align: right; }
+  .part .pbar { height: 5px; background: #30363d; border-radius: 3px; overflow: hidden; }
+  .part .pbar div { height: 100%; width: 0; background: var(--accent); transition: width .4s ease; }
+  .part .pv { text-align: right; font-variant-numeric: tabular-nums; }
+
+  .hist-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+  .hist-head h2 { margin: 0; font-size: 15px; }
+  .hist-ctrl { display: flex; gap: 10px; align-items: center; font-size: 12px; color: var(--muted); }
+  .hist-ctrl input, .hist-ctrl select { background: var(--bg); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 3px 6px; margin-left: 4px; font-size: 12px; }
+  .hist-ctrl input { width: 56px; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 10px; margin-top: 8px; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
+  .panel h3 { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
+  .hist-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
+  .hist-sum div { background: var(--card); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; }
+  .hist-sum label { display: block; font-size: 11px; color: var(--muted); }
+  .hist-sum b { font-size: 16px; font-variant-numeric: tabular-nums; }
+  table.ep { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+  table.ep th { text-align: left; color: var(--muted); font-weight: 600; font-size: 11px;
+    border-bottom: 1px solid var(--border); padding: 4px 6px; }
+  table.ep td { border-bottom: 1px solid #21262d; padding: 4px 6px; vertical-align: top; }
+  table.ep td.num, table.ep th.num { text-align: right; }
+  details summary { cursor: pointer; color: var(--accent); font-size: 11px; }
+  details .days { color: var(--muted); font-size: 11px; margin-top: 3px; line-height: 1.5; }
+  .empty { color: var(--muted); font-size: 12px; padding: 6px 0; }
+
+  .note { font-size: 12px; color: var(--yellow); margin: 0; }
+  .note:empty { display: none; }
+  footer { text-align: center; color: var(--muted); font-size: 11px; padding: 4px 16px 16px; line-height: 1.5; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>📈 Giełda na żywo <span>Nasdaq 100 · S&amp;P 500 · VIX</span></h1>
+  <div class="status">
+    <div>Warszawa <b id="clock-pl">--:--:--</b></div>
+    <div>Nowy Jork <b id="clock-ny">--:--:--</b></div>
+    <div><span id="market-dot" class="dot closed"></span><b id="market-status">—</b></div>
+    <div id="updated">Ładowanie danych…</div>
+    <button class="refresh" id="refresh" title="Odśwież teraz">⟳ Odśwież</button>
+  </div>
+</header>
+
+<main>
+  <p class="note" id="note"></p>
+
+  <!-- Notowania + SMA 200 + RSI 14 -->
+  <div class="row quotes">
+    <div class="box quote" data-key="ndx">
+      <div class="box-head"><h3>Nasdaq 100</h3><span class="meta q-time"></span></div>
+      <div class="q-line"><span class="q-price">—</span><span class="q-chg">—</span></div>
+      <div class="q-tech">
+        <span>SMA 200</span><span><b class="v-sma">—</b><span class="v-dist"></span></span>
+        <span>RSI 14</span><span><b class="v-rsi">—</b><span class="v-zone"></span></span>
+      </div>
+      <div class="gauge"><div class="zones rsi"><i></i><i></i><i></i></div><div class="marker"></div></div>
+      <div class="ticks"><span>RSI 0</span><span style="left:30%">30</span><span style="left:70%">70</span><span>100</span></div>
+    </div>
+    <div class="box quote" data-key="spx">
+      <div class="box-head"><h3>S&amp;P 500</h3><span class="meta q-time"></span></div>
+      <div class="q-line"><span class="q-price">—</span><span class="q-chg">—</span></div>
+      <div class="q-tech">
+        <span>SMA 200</span><span><b class="v-sma">—</b><span class="v-dist"></span></span>
+        <span>RSI 14</span><span><b class="v-rsi">—</b><span class="v-zone"></span></span>
+      </div>
+      <div class="gauge"><div class="zones rsi"><i></i><i></i><i></i></div><div class="marker"></div></div>
+      <div class="ticks"><span>RSI 0</span><span style="left:30%">30</span><span style="left:70%">70</span><span>100</span></div>
+    </div>
+    <div class="box quote" data-key="vix">
+      <div class="box-head"><h3>VIX – indeks zmienności</h3><span class="meta q-time"></span></div>
+      <div class="q-line"><span class="q-price">—</span><span class="q-chg">—</span></div>
+      <div class="q-tech">
+        <span>Strefa</span><span><b class="v-vzone">—</b></span>
+        <span>Progi</span><span>Sprzedaj &lt;15–20 · Kup 20–35&gt;</span>
+      </div>
+      <div class="gauge"><div class="zones vix"><i></i><i></i><i></i><i></i></div><div class="marker"></div></div>
+      <div class="ticks"><span>VIX 0</span><span style="left:30%">15</span><span style="left:40%">20</span><span style="left:70%">35</span><span>50+</span></div>
+    </div>
+  </div>
+
+  <!-- Wskaźniki Kup / Sprzedaj -->
+  <div class="row inds">
+    <div class="box ind" data-ind="buy" data-key="ndx" data-name="Nasdaq 100"></div>
+    <div class="box ind" data-ind="buy" data-key="spx" data-name="S&amp;P 500"></div>
+    <div class="box ind" data-ind="sell" data-key="ndx" data-name="Nasdaq 100"></div>
+    <div class="box ind" data-ind="sell" data-key="spx" data-name="S&amp;P 500"></div>
+  </div>
+
+  <!-- Historia -->
+  <section class="box">
+    <div class="hist-head">
+      <div>
+        <h2 id="hist-title">📅 Historia wskaźnika „Kup” – ostatnie 5 lat</h2>
+        <div class="meta" id="hist-status">Ładowanie danych historycznych…</div>
+      </div>
+      <div class="hist-ctrl">
+        <label>Wskaźnik <select id="hist-ind"><option value="buy">Kup</option><option value="sell">Sprzedaj</option></select></label>
+        <label>Próg <input type="number" id="hist-thr" value="60" min="0" max="100" step="1">%</label>
+        <button class="refresh" id="hist-run">⟳ Przelicz</button>
+      </div>
+    </div>
+    <div class="grid2">
+      <div class="panel hist" data-key="ndx"><h3>Nasdaq 100</h3><div class="hist-body"></div></div>
+      <div class="panel hist" data-key="spx"><h3>S&amp;P 500</h3><div class="hist-body"></div></div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  Dane: Yahoo Finance (^NDX, ^GSPC, ^VIX) · odświeżanie co 60 s · RSI metodą Wildera · najedź na składnik wskaźnika, aby zobaczyć regułę punktacji.<br>
+  Strona ma charakter informacyjny i nie stanowi rekomendacji inwestycyjnej.
+</footer>
+
+<template id="ind-template">
+  <div class="ind-head"><h3><span class="tag"></span><span class="ind-name"></span></h3><span class="ind-level"></span></div>
+  <div class="ind-main"><span class="ind-total">—</span><span class="ind-pts"></span></div>
+  <div class="gauge"><div class="zones ind"><i></i><i></i><i></i></div><div class="marker"></div></div>
+  <div class="parts">
+    <div class="part" data-part="vix"><span class="pl">VIX</span><span class="pin">—</span><div class="pbar"><div></div></div><b class="pv">—</b></div>
+    <div class="part" data-part="ma"><span class="pl">vs SMA200</span><span class="pin">—</span><div class="pbar"><div></div></div><b class="pv">—</b></div>
+    <div class="part" data-part="rsi"><span class="pl">RSI 14</span><span class="pin">—</span><div class="pbar"><div></div></div><b class="pv">—</b></div>
+  </div>
+</template>
+
+<script>
+(function () {
+  const SYMBOLS = { ndx: "^NDX", spx: "^GSPC", vix: "^VIX" };
+  const nf = new Intl.NumberFormat("pl-PL", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const pf = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 1 });
+  const signed = v => (v > 0 ? "+" : v < 0 ? "−" : "") + nf.format(Math.abs(v));
+  const fmtTime = t => new Date(t * 1000).toLocaleString("pl-PL", {
+    timeZone: "Europe/Warsaw", dateStyle: "short", timeStyle: "short" });
+
+  // ===== Pobieranie danych (Yahoo Finance) =====
+  // 1) lokalny serwer gielda_server.py (gdy strona otwarta przez http://localhost)
+  // 2) publiczne serwery pośredniczące CORS (gdy plik otwarty z dysku)
+  const isHttp = location.protocol.startsWith("http");
+  const SOURCES = [
+    isHttp && { name: "lokalny serwer", timeout: 15000, url: u => "/api/yahoo?url=" + encodeURIComponent(u) },
+    { name: "allorigins", timeout: 25000, url: u => "https://api.allorigins.win/raw?url=" + encodeURIComponent(u) },
+    { name: "allorigins/get", timeout: 25000, url: u => "https://api.allorigins.win/get?url=" + encodeURIComponent(u),
+      parse: j => JSON.parse(j.contents) },
+    { name: "codetabs", timeout: 15000, url: u => "https://api.codetabs.com/v1/proxy?quest=" + encodeURIComponent(u) },
+    { name: "corsproxy.io", timeout: 15000, url: u => "https://corsproxy.io/?url=" + encodeURIComponent(u) }
+  ].filter(Boolean);
+  const badUntil = {};
+  let preferred = null;
+
+  async function fetchJson(url, ms) {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), ms);
+    try {
+      const r = await fetch(url, { signal: ctrl.signal, cache: "no-store" });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return await r.json();
+    } finally { clearTimeout(t); }
+  }
+  function cacheGet(sym) {
+    try { return JSON.parse(localStorage.getItem("gielda_yh_" + sym)); } catch (e) { return null; }
+  }
+  function cacheSet(sym, res) {
+    try {
+      localStorage.setItem("gielda_yh_" + sym, JSON.stringify({
+        meta: { regularMarketPrice: res.meta.regularMarketPrice, regularMarketTime: res.meta.regularMarketTime },
+        timestamp: res.timestamp,
+        indicators: { quote: [{ close: res.indicators.quote[0].close }] }
+      }));
+    } catch (e) {}
+  }
+
+  async function fetchDaily(sym, range) {
+    range = range || "1y";
+    const ck = range === "1y" ? sym : sym + "_" + range;
+    const yUrl = "https://query1.finance.yahoo.com/v8/finance/chart/" +
+      encodeURIComponent(sym) + "?range=" + range + "&interval=1d";
+    const now = Date.now();
+    let list = SOURCES.filter(s => !(badUntil[s.name] > now));
+    if (!list.length) list = SOURCES.slice();
+    if (preferred) list.sort((a, b) => (b.name === preferred) - (a.name === preferred));
+    let lastErr;
+    for (const src of list) {
+      try {
+        let j = await fetchJson(src.url(yUrl), src.timeout);
+        if (src.parse) j = src.parse(j);
+        const res = j && j.chart && j.chart.result && j.chart.result[0];
+        if (!res || !res.timestamp) throw new Error("Brak danych");
+        preferred = src.name;
+        cacheSet(ck, res);
+        return { res, source: src.name };
+      } catch (e) {
+        lastErr = e;
+        badUntil[src.name] = Date.now() + 5 * 60 * 1000;
+      }
+    }
+    const cached = cacheGet(ck);
+    if (cached) return { res: cached, source: "pamięć podręczna" };
+    throw lastErr || new Error("Nie udało się pobrać danych");
+  }
+
+  // ===== Obliczenia =====
+  function series(res) {
+    const ts = res.timestamp || [];
+    const cl = res.indicators.quote[0].close || [];
+    const closes = [], times = [];
+    ts.forEach((t, i) => { if (cl[i] != null) { closes.push(cl[i]); times.push(t); } });
+    const live = res.meta && res.meta.regularMarketPrice;
+    const liveT = res.meta && res.meta.regularMarketTime;
+    if (live && liveT && times.length) {
+      const day = t => new Date(t * 1000).toISOString().slice(0, 10);
+      if (day(liveT) === day(times[times.length - 1])) closes[closes.length - 1] = live;
+      else if (liveT > times[times.length - 1]) { closes.push(live); times.push(liveT); }
+    }
+    const n = closes.length;
+    return {
+      closes,
+      price: closes[n - 1],
+      prev: n > 1 ? closes[n - 2] : null,
+      time: liveT || times[n - 1]
+    };
+  }
+  function sma(v, n) {
+    if (v.length < n) return null;
+    let s = 0;
+    for (let i = v.length - n; i < v.length; i++) s += v[i];
+    return s / n;
+  }
+  function rsi(v, n) {                       // metoda Wildera
+    if (v.length <= n) return null;
+    let g = 0, l = 0;
+    for (let i = 1; i <= n; i++) { const d = v[i] - v[i - 1]; if (d >= 0) g += d; else l -= d; }
+    let ag = g / n, al = l / n;
+    for (let i = n + 1; i < v.length; i++) {
+      const d = v[i] - v[i - 1];
+      ag = (ag * (n - 1) + Math.max(d, 0)) / n;
+      al = (al * (n - 1) + Math.max(-d, 0)) / n;
+    }
+    return al === 0 ? 100 : 100 - 100 / (1 + ag / al);
+  }
+  const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+  const lerp = (x, x0, x1, y0, y1) => y0 + clamp((x - x0) / (x1 - x0), 0, 1) * (y1 - y0);
+  function kupParts(vix, dist, r) {
+    return {
+      vix: lerp(vix, 20, 35, 0, 100),   // <20 → 0, 20–35 → 0..100, >35 → 100
+      ma: lerp(dist, 5, -10, 0, 100),   // >+5% → 0, +5%..−10% → 0..100, <−10% → 100
+      rsi: lerp(r, 35, 25, 0, 100)      // >35 → 0, 35..25 → 0..100, <25 → 100
+    };
+  }
+
+  function sellParts(vix, dist, r) {
+    return {
+      vix: lerp(vix, 15, 20, 100, 0),   // <15 → 100, 15–20 → 100..0, >20 → 0
+      ma: lerp(dist, 10, 20, 0, 100),   // <+10% → 0, +10%..+20% → 0..100, >+20% → 100
+      rsi: lerp(r, 65, 75, 0, 100)      // <65 → 0, 65–75 → 0..100, >75 → 100
+    };
+  }
+  const INDICATORS = {
+    buy: { label: "Kup", parts: kupParts, rules: {
+      vix: "<20 → 0 · 20–35 → 0–100 · >35 → 100",
+      ma: ">+5% → 0 · od +5% do −10% → 0–100 · <−10% → 100",
+      rsi: ">35 → 0 · 35–25 → 0–100 · <25 → 100" } },
+    sell: { label: "Sprzedaj", parts: sellParts, rules: {
+      vix: "<15 → 100 · 15–20 → 100–0 · >20 → 0",
+      ma: "<+10% → 0 · od +10% do +20% → 0–100 · >+20% → 100",
+      rsi: "<65 → 0 · 65–75 → 0–100 · >75 → 100" } }
+  };
+
+  // ===== Prezentacja =====
+  function renderQuote(key, d, source) {
+    const el = document.querySelector('.quote[data-key="' + key + '"]');
+    el.querySelector(".q-price").textContent = nf.format(d.price);
+    const chg = el.querySelector(".q-chg");
+    if (d.prev) {
+      const abs = d.price - d.prev, pct = (d.price / d.prev - 1) * 100;
+      chg.textContent = (abs > 0 ? "▲ " : abs < 0 ? "▼ " : "") + signed(abs) + " (" + signed(pct) + "%)";
+      const good = key === "vix" ? abs < 0 : abs > 0;      // dla VIX wzrost = rosnący strach
+      chg.className = "q-chg " + (abs === 0 ? "" : good ? "up" : "down");
+    } else { chg.textContent = "—"; chg.className = "q-chg"; }
+    el.querySelector(".q-time").textContent = fmtTime(d.time) +
+      (source === "pamięć podręczna" ? " · z pamięci" : "");
+    if (key === "vix") {
+      const v = d.price;
+      const z = v < 15 ? ["spokój (strefa Sprzedaj)", "down"] : v < 20 ? ["niska zmienność", "warn"]
+              : v <= 35 ? ["podwyższona (strefa Kup)", "warn"] : ["panika (strefa Kup)", "up"];
+      const zEl = el.querySelector(".v-vzone");
+      zEl.textContent = z[0]; zEl.className = "v-vzone " + z[1];
+      const m = el.querySelector(".marker");
+      m.style.display = "block"; m.style.left = clamp(v / 50 * 100, 0, 100) + "%";
+    }
+  }
+
+  function renderTech(key, d) {
+    const el = document.querySelector('.quote[data-key="' + key + '"]');
+    el.querySelector(".v-sma").textContent = d.s200 ? nf.format(d.s200) : "za mało danych";
+    const distEl = el.querySelector(".v-dist");
+    if (d.s200) {
+      distEl.textContent = "kurs " + signed(d.dist) + "% " + (d.dist >= 0 ? "powyżej" : "poniżej");
+      distEl.className = "v-dist " + (d.dist >= 0 ? "up" : "down");
+    }
+    const r = d.r14;
+    let zone = "neutralnie", cls = "";
+    if (r >= 70) { zone = "wykupienie"; cls = "down"; }
+    else if (r <= 30) { zone = "wyprzedanie"; cls = "up"; }
+    else if (r >= 60) { zone = "silny trend"; cls = "warn"; }
+    else if (r <= 40) { zone = "słabość"; cls = "warn"; }
+    const rEl = el.querySelector(".v-rsi");
+    rEl.textContent = r != null ? nf.format(r) : "—";
+    rEl.className = "v-rsi " + cls;
+    const zEl = el.querySelector(".v-zone");
+    zEl.textContent = zone; zEl.className = "v-zone " + cls;
+    const m = el.querySelector(".marker");
+    m.style.display = "block"; m.style.left = clamp(r, 0, 100) + "%";
+  }
+
+  const tpl = document.getElementById("ind-template");
+  document.querySelectorAll(".ind").forEach(b => {
+    b.appendChild(tpl.content.cloneNode(true));
+    const cfg = INDICATORS[b.dataset.ind];
+    const tag = b.querySelector(".tag");
+    tag.textContent = cfg.label; tag.classList.add(b.dataset.ind);
+    b.querySelector(".ind-name").textContent = b.dataset.name;
+    b.querySelectorAll(".part").forEach(pt => {
+      const k = pt.dataset.part;
+      pt.title = (k === "vix" ? "VIX" : k === "ma" ? b.dataset.name + " vs SMA 200" : "RSI 14 " + b.dataset.name) +
+        "\n" + cfg.rules[k];
+    });
+  });
+
+  function renderIndicator(ind, key, d, vix) {
+    const b = document.querySelector('.ind[data-ind="' + ind + '"][data-key="' + key + '"]');
+    if (!d || !d.s200 || d.r14 == null || vix == null) return;
+    const p = INDICATORS[ind].parts(vix, d.dist, d.r14);
+    const total = p.vix + p.ma + p.rsi, pct = total / 3;
+    b.querySelector(".ind-total").textContent = pf.format(pct) + "%";
+    b.querySelector(".ind-pts").textContent = nf.format(total) + " / 300 pkt";
+    const inputs = { vix: nf.format(vix), ma: signed(d.dist) + "%", rsi: nf.format(d.r14) };
+    ["vix", "ma", "rsi"].forEach(k => {
+      const pt = b.querySelector('.part[data-part="' + k + '"]');
+      pt.querySelector(".pin").textContent = inputs[k];
+      pt.querySelector(".pbar div").style.width = p[k] + "%";
+      pt.querySelector(".pv").textContent = Math.round(p[k]);
+    });
+    const m = b.querySelector(".marker");
+    m.style.display = "block"; m.style.left = pct + "%";
+    const lvl = pct >= 200 / 3 ? ["wysoki", "down"] : pct >= 100 / 3 ? ["podwyższony", "warn"]
+              : pct > 0 ? ["niski", "up"] : ["brak sygnału", ""];
+    const lv = b.querySelector(".ind-level");
+    lv.textContent = lvl[0];
+    lv.className = "ind-level " + lvl[1];
+  }
+
+  // ===== Historia 5 lat =====
+  const dayKey = t => new Date(t * 1000).toISOString().slice(0, 10);
+  const fmtDay = k => { const [y, m, d] = k.split("-"); return d + "." + m + "." + y; };
+
+  function dailySeries(res) {                 // tylko pełne sesje: data → zamknięcie
+    const ts = res.timestamp || [], cl = res.indicators.quote[0].close || [];
+    const out = [];
+    ts.forEach((t, i) => { if (cl[i] != null) out.push([dayKey(t), cl[i]]); });
+    return out;
+  }
+
+  // dzienne SMA 200 i RSI 14 dla całej historii
+  function indicatorsSeries(s) {
+    const n = 14, out = {};
+    let sum = 0, ag = 0, al = 0;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i][1];
+      sum += c;
+      if (i >= 200) sum -= s[i - 200][1];
+      if (i > 0) {
+        const d = c - s[i - 1][1], g = Math.max(d, 0), l = Math.max(-d, 0);
+        if (i <= n) { ag += g / n; al += l / n; }
+        else { ag = (ag * (n - 1) + g) / n; al = (al * (n - 1) + l) / n; }
+      }
+      const sma200 = i >= 199 ? sum / 200 : null;
+      const r = i >= n ? (al === 0 ? 100 : 100 - 100 / (1 + ag / al)) : null;
+      out[s[i][0]] = { close: c, sma: sma200, rsi: r };
+    }
+    return out;
+  }
+
+  const plSesja = k => k === 1 ? "sesja"
+    : (k % 10 >= 2 && k % 10 <= 4 && (k % 100 < 12 || k % 100 > 14)) ? "sesje" : "sesji";
+  let hist = null;                            // { ndx: [...], spx: [...] } – dzienne dane wejściowe (VIX, odchylenie, RSI)
+  async function loadHistory() {
+    const st = document.getElementById("hist-status");
+    st.textContent = "Pobieranie 10 lat notowań (potrzebne do SMA 200 i RSI na początku okresu)…";
+    const raw = {};
+    for (const key of ["ndx", "spx", "vix"]) {
+      const { res } = await fetchDaily(SYMBOLS[key], "10y");
+      raw[key] = dailySeries(res);
+    }
+    const vixMap = Object.fromEntries(raw.vix);
+    const from = new Date(); from.setFullYear(from.getFullYear() - 5);
+    const fromKey = from.toISOString().slice(0, 10);
+    hist = {};
+    for (const key of ["ndx", "spx"]) {
+      const ind = indicatorsSeries(raw[key]);
+      hist[key] = raw[key]
+        .filter(([d]) => d >= fromKey && vixMap[d] != null && ind[d].sma && ind[d].rsi != null)
+        .map(([d]) => {
+          const x = ind[d], dist = (x.close / x.sma - 1) * 100;
+          return { d, vix: vixMap[d], dist, rsi: x.rsi };
+        });
+    }
+    const first = hist.ndx[0], last = hist.ndx[hist.ndx.length - 1];
+    st.textContent = "Zakres: " + fmtDay(first.d) + " – " + fmtDay(last.d) + " · " +
+      hist.ndx.length + " sesji · wartości na zamknięcie dnia";
+  }
+
+  function renderHistory() {
+    if (!hist) return;
+    const thr = parseFloat(document.getElementById("hist-thr").value) || 60;
+    const cfg = INDICATORS[document.getElementById("hist-ind").value];
+    document.getElementById("hist-title").textContent =
+      "📅 Historia wskaźnika „" + cfg.label + "” – ostatnie 5 lat";
+    for (const key of ["ndx", "spx"]) {
+      const rows = hist[key].map(r => {
+        const p = cfg.parts(r.vix, r.dist, r.rsi);
+        return { ...r, pct: (p.vix + p.ma + p.rsi) / 3 };
+      });
+      const body = document.querySelector('.hist[data-key="' + key + '"] .hist-body');
+      const max = rows.reduce((a, b) => (b.pct > a.pct ? b : a), rows[0]);
+      const hits = rows.map((r, i) => ({ ...r, i })).filter(r => r.pct > thr);
+      // grupowanie w epizody: kolejne sesje (dopuszczalna przerwa do 5 sesji)
+      const eps = [];
+      hits.forEach(r => {
+        const e = eps[eps.length - 1];
+        if (e && r.i - e.lastI <= 5) { e.days.push(r); e.lastI = r.i; if (r.pct > e.peak.pct) e.peak = r; }
+        else eps.push({ days: [r], lastI: r.i, peak: r });
+      });
+      let html = '<div class="hist-sum">' +
+        '<div><label>Sesje &gt; ' + thr + '%</label><b>' + hits.length + '</b></div>' +
+        '<div><label>Epizody</label><b>' + eps.length + '</b></div>' +
+        '<div><label>Maksimum (5 lat)</label><b>' + pf.format(max.pct) + '%</b><label>' + fmtDay(max.d) + '</label></div>' +
+        '</div>';
+      if (!eps.length) {
+        html += '<div class="empty">W ostatnich 5 latach wskaźnik ani razu nie przekroczył ' + thr + '%.</div>';
+      } else {
+        html += '<table class="ep"><thead><tr><th>Okres</th><th class="num">Szczyt</th>' +
+          '<th class="num">VIX</th><th class="num">vs SMA 200</th><th class="num">RSI 14</th></tr></thead><tbody>';
+        eps.forEach(e => {
+          const a = e.days[0].d, z = e.days[e.days.length - 1].d, pk = e.peak;
+          html += '<tr><td>' + (a === z ? fmtDay(a) : fmtDay(a) + " – " + fmtDay(z)) +
+            '<details><summary>' + e.days.length + " " + plSesja(e.days.length) + '</summary><div class="days">' +
+            e.days.map(r => fmtDay(r.d) + " – " + pf.format(r.pct) + "%").join("<br>") + '</div></details></td>' +
+            '<td class="num"><b>' + pf.format(pk.pct) + '%</b><br><span class="meta">' + fmtDay(pk.d) + '</span></td>' +
+            '<td class="num">' + nf.format(pk.vix) + '</td>' +
+            '<td class="num">' + signed(pk.dist) + '%</td>' +
+            '<td class="num">' + nf.format(pk.rsi) + '</td></tr>';
+        });
+        html += '</tbody></table>';
+      }
+      body.innerHTML = html;
+    }
+  }
+
+  async function runHistory() {
+    try { await loadHistory(); renderHistory(); }
+    catch (e) {
+      document.getElementById("hist-status").textContent =
+        "Nie udało się pobrać danych historycznych – spróbuj „Przelicz” lub uruchom stronę przez gielda_server.py.";
+    }
+  }
+  document.getElementById("hist-run").addEventListener("click", runHistory);
+  document.getElementById("hist-thr").addEventListener("input", renderHistory);
+  document.getElementById("hist-ind").addEventListener("change", renderHistory);
+
+  // ===== Aktualizacja =====
+  let updating = false;
+  async function update() {
+    if (updating) return;
+    updating = true;
+    const upd = document.getElementById("updated");
+    const note = document.getElementById("note");
+    upd.textContent = "Aktualizacja…";
+    const data = {}, sources = new Set(), failed = [];
+    try {
+      for (const key of ["ndx", "spx", "vix"]) {        // po kolei – serwery pośredniczące nie lubią równoległych zapytań
+        try {
+          const { res, source } = await fetchDaily(SYMBOLS[key]);
+          const d = series(res);
+          if (key !== "vix") {
+            d.s200 = sma(d.closes, 200);
+            d.r14 = rsi(d.closes, 14);
+            d.dist = d.s200 ? (d.price / d.s200 - 1) * 100 : null;
+            renderTech(key, d);
+          }
+          renderQuote(key, d, source);
+          data[key] = d;
+          sources.add(source);
+        } catch (e) { failed.push(key); }
+      }
+      const vix = data.vix ? data.vix.price : null;
+      for (const ind of ["buy", "sell"])
+        for (const key of ["ndx", "spx"]) renderIndicator(ind, key, data[key], vix);
+
+      const times = Object.values(data).map(d => d.time);
+      upd.textContent = times.length
+        ? "Dane: " + fmtTime(Math.max(...times)) + " (" + [...sources].join(", ") + ")"
+        : "Brak połączenia ze źródłem danych";
+      note.textContent = failed.length
+        ? "Nie udało się pobrać części danych – publiczne serwery pośredniczące bywają niedostępne. " +
+          "Najpewniej działa uruchomienie strony przez skrypt gielda_server.py (http://localhost:8000). Ponowna próba za 60 s."
+        : "";
+    } finally { updating = false; }
+  }
+
+  document.getElementById("refresh").addEventListener("click", update);
+  update().then(runHistory);
+  setInterval(update, 60000);
+
+  // ===== Zegary i status sesji w USA =====
+  const fmt = tz => new Intl.DateTimeFormat("pl-PL", { timeZone: tz, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const fmtPL = fmt("Europe/Warsaw"), fmtNY = fmt("America/New_York");
+  function nyParts(d) {
+    const p = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short",
+      hour: "numeric", minute: "numeric", hour12: false }).formatToParts(d);
+    const get = t => p.find(x => x.type === t).value;
+    return { wd: get("weekday"), h: parseInt(get("hour"), 10) % 24, m: parseInt(get("minute"), 10) };
+  }
+  function tick() {
+    const now = new Date();
+    document.getElementById("clock-pl").textContent = fmtPL.format(now);
+    document.getElementById("clock-ny").textContent = fmtNY.format(now);
+    const { wd, h, m } = nyParts(now);
+    const mins = h * 60 + m;
+    let txt, cls;
+    if (wd === "Sat" || wd === "Sun") { txt = "Rynek USA zamknięty (weekend)"; cls = "closed"; }
+    else if (mins >= 570 && mins < 960) { txt = "Sesja w USA trwa"; cls = "open"; }
+    else if (mins >= 240 && mins < 570) { txt = "Przed sesją (pre-market)"; cls = "pre"; }
+    else if (mins >= 960 && mins < 1200) { txt = "Po sesji (after-hours)"; cls = "pre"; }
+    else { txt = "Rynek USA zamknięty"; cls = "closed"; }
+    document.getElementById("market-status").textContent = txt;
+    document.getElementById("market-dot").className = "dot " + cls;
+  }
+  tick();
+  setInterval(tick, 1000);
+})();
+</script>
+</body>
+</html>
