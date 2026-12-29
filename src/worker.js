@@ -27,6 +27,7 @@ export default {
         headers: { "User-Agent": UA, "Accept": "application/json" },
         cf: { cacheTtl: 30, cacheEverything: true },   // krótki cache po stronie Cloudflare
       });
+      if (r.status === 404) return json(404, { error: "Yahoo HTTP 404" });   // np. nieistniejący symbol
       if (!r.ok) return json(502, { error: "Yahoo HTTP " + r.status });
       return new Response(r.body, {
         status: 200,
