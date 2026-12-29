@@ -472,10 +472,7 @@
     document.getElementById("hist-title").textContent = "📅 Historia wskaźnika „" + cfg.label + "” – ostatnie 5 lat";
     for (const key of KEYS) {
       const body = document.querySelector('.hist[data-key="' + key + '"] .hist-body');
-      if (!hist[key] || !hist[key].length) {
-        body.innerHTML = '<div class="empty">Brak danych historycznych dla tego indeksu.</div>';
-        continue;
-      }
+      if (!hist[key] || !hist[key].length) continue;     // komunikat diagnostyczny ustawia runHistory
       const rows = hist[key].map(r => { const p = cfg.parts(r.dist, r.rsi); return { ...r, pct: (p.ma + p.rsi) / 2 }; });
       const max = rows.reduce((a, b) => (b.pct > a.pct ? b : a), rows[0]);
       const hits = rows.map((r, i) => ({ ...r, i })).filter(r => r.pct > thr);
@@ -516,16 +513,40 @@
     try {
       const from = new Date(); from.setFullYear(from.getFullYear() - 5);
       const fromKey = from.toISOString().slice(0, 10);
-      const h = {};
+      const h = {}, diag = {};
       for (const key of KEYS) {
-        const { res } = await fetchIndex(key, "10y");
-        h[key] = withIndicators(toRows(res)).filter(r => r.d >= fromKey && r.sma != null && r.rsi != null);
+        // próbuj kolejnych symboli i zakresów, aż wyjdzie historia wystarczająca na SMA 200
+        let best = null, lastErr = null;
+        outer:
+        for (const sym of INDEXES[key].syms) {
+          for (const range of ["10y", "max"]) {
+            try {
+              const { res } = await fetchDaily(sym, range);
+              const all = withIndicators(toRows(res));
+              const ok = all.filter(r => r.d >= fromKey && r.sma != null && r.rsi != null);
+              if (!best || all.length > best.all.length) best = { all, ok, sym, range };
+              if (ok.length) break outer;
+            } catch (e) { lastErr = e; if (!isSymbolErr(e)) throw e; break; }
+          }
+        }
+        if (!best) throw lastErr || new Error("Brak danych");
+        h[key] = best.ok;
+        diag[key] = best;
       }
       hist = h;
       const ref = hist.wig20.length ? hist.wig20 : hist.mwig40;
       st.textContent = ref.length
         ? "Zakres: " + fmtDay(ref[0].d) + " – " + fmtDay(ref[ref.length - 1].d) + " · " + ref.length + " sesji · wartości na zamknięcie dnia"
         : "Brak danych historycznych";
+      // diagnostyka dla indeksów bez wyniku
+      for (const key of KEYS) {
+        if (hist[key].length) continue;
+        const d = diag[key], a = d.all;
+        const body = document.querySelector('.hist[data-key="' + key + '"] .hist-body');
+        body.innerHTML = '<div class="empty">Brak danych historycznych: Yahoo (' + d.sym + ', zakres ' + d.range +
+          ') zwróciło ' + a.length + ' sesji' + (a.length ? ' (' + fmtDay(a[0].d) + ' – ' + fmtDay(a[a.length - 1].d) + ')' : '') +
+          '. Do SMA 200 potrzeba min. 200 sesji.</div>';
+      }
       renderHistory();
     } catch (e) {
       st.textContent = "Nie udało się pobrać danych historycznych – spróbuj „Przelicz”.";
