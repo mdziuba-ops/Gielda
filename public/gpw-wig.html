@@ -147,7 +147,7 @@
   <!-- Notowania + SMA 200 + RSI 14 -->
   <div class="row quotes">
     <div class="box quote" data-key="wig20">
-      <div class="box-head"><h3>WIG20</h3><span class="meta q-time"></span></div>
+      <div class="box-head"><h3>WIG20 <span class="meta">· ETF Beta WIG20TR</span></h3><span class="meta q-time"></span></div>
       <div class="q-line"><span class="q-price">—</span><span class="q-chg">—</span></div>
       <div class="q-sub">tydzień: <span class="v-w">—</span> · rok: <span class="v-y">—</span></div>
       <div class="q-tech">
@@ -158,7 +158,7 @@
       <div class="ticks"><span>RSI 0</span><span style="left:30%">30</span><span style="left:70%">70</span><span>100</span></div>
     </div>
     <div class="box quote" data-key="mwig40">
-      <div class="box-head"><h3>mWIG40 (WIG40)</h3><span class="meta q-time"></span></div>
+      <div class="box-head"><h3>mWIG40 <span class="meta">· ETF Beta mWIG40TR</span></h3><span class="meta q-time"></span></div>
       <div class="q-line"><span class="q-price">—</span><span class="q-chg">—</span></div>
       <div class="q-sub">tydzień: <span class="v-w">—</span> · rok: <span class="v-y">—</span></div>
       <div class="q-tech">
@@ -192,14 +192,14 @@
       </div>
     </div>
     <div class="grid2">
-      <div class="panel hist" data-key="wig20"><h3>WIG20</h3><div class="hist-body"></div></div>
-      <div class="panel hist" data-key="mwig40"><h3>mWIG40</h3><div class="hist-body"></div></div>
+      <div class="panel hist" data-key="wig20"><h3>WIG20 (ETF Beta WIG20TR)</h3><div class="hist-body"></div></div>
+      <div class="panel hist" data-key="mwig40"><h3>mWIG40 (ETF Beta mWIG40TR)</h3><div class="hist-body"></div></div>
     </div>
   </section>
 </main>
 
 <footer>
-  Dane: Stooq (historia dzienna) i Yahoo Finance (bieżący kurs) · odświeżanie co 60 s · RSI metodą Wildera · wskaźnik = średnia z dwóch składowych: odległość od SMA 200 i RSI 14 · najedź na składnik, aby zobaczyć regułę punktacji.<br>
+  Dane: Yahoo Finance – ETF Beta WIG20TR (ETFBW20TR.WA) i Beta mWIG40TR (ETFBM40TR.WA), śledzące indeksy z reinwestowanymi dywidendami; Yahoo nie udostępnia historii samych indeksów GPW. Kurs w zł za jednostkę ETF, nie w punktach indeksu · odświeżanie co 60 s · RSI metodą Wildera · wskaźnik = średnia z dwóch składowych: odległość od SMA 200 i RSI 14 · najedź na składnik, aby zobaczyć regułę punktacji.<br>
   Strona ma charakter informacyjny i nie stanowi rekomendacji inwestycyjnej.
 </footer>
 
@@ -217,8 +217,9 @@
 (function () {
   // Symbole Yahoo Finance – kolejne warianty są próbowane, jeśli pierwszy nie istnieje
   const INDEXES = {
-    wig20:  { name: "WIG20",  syms: ["WIG20.WA", "^WIG20"],   stooq: "wig20" },
-    mwig40: { name: "mWIG40", syms: ["MWIG40.WA", "^MWIG40"], stooq: "mwig40" }
+    // Yahoo nie ma historii samych indeksów GPW – używamy ETF-ów Beta, które je odwzorowują (WIG20TR, mWIG40TR)
+    wig20:  { name: "WIG20",  syms: ["ETFBW20TR.WA"] },
+    mwig40: { name: "mWIG40", syms: ["ETFBM40TR.WA"] }
   };
   const KEYS = Object.keys(INDEXES);
 
@@ -350,48 +351,10 @@
   }
 
 
-  // Stooq (przez /api/stooq w Workerze) – pełna historia dzienna; Yahoo nie ma historii indeksów GPW
-  async function fetchStooq(key) {
-    const r = await fetch("/api/stooq?s=" + INDEXES[key].stooq, { cache: "no-store" });
-    const text = await r.text();
-    if (!r.ok) { let m = "HTTP " + r.status; try { m = JSON.parse(text).error || m; } catch (e) {} throw new Error(m); }
-    const lines = text.trim().split(/\r?\n/);
-    const head = lines[0].toLowerCase().split(",");
-    const ci = head.indexOf("close"), di = head.indexOf("date");
-    if (ci < 0 || di < 0) throw new Error("Nieoczekiwany format CSV");
-    const rows = [];
-    for (let i = 1; i < lines.length; i++) {
-      const c = lines[i].split(","), v = parseFloat(c[ci]);
-      if (c[di] && v > 0) rows.push({ d: c[di], c: v });
-    }
-    rows.sort((a, b) => (a.d < b.d ? -1 : 1));
-    if (!rows.length) throw new Error("Pusty plik CSV");
-    return rows;
-  }
-
-  // wiersze dzienne indeksu: Stooq (historia) + bieżący kurs z Yahoo; gdy Stooq niedostępny – samo Yahoo
+  // wiersze dzienne ETF-a z Yahoo (zamknięcia + bieżący kurs jako dzisiejsza świeca)
   async function getRows(key, live, range) {
-    let stooqErr = null;
-    if (isHttp) {
-      try {
-        const rows = await fetchStooq(key);
-        let time = 0;
-        if (live) {
-          try {
-            const { res } = await fetchIndex(key, "5d");
-            const lp = res.meta && res.meta.regularMarketPrice, lt = res.meta && res.meta.regularMarketTime;
-            if (lp && lt) {
-              const day = dayKeyFn(res)(lt), last = rows[rows.length - 1];
-              if (day === last.d) last.c = lp; else if (day > last.d) rows.push({ d: day, c: lp });
-              time = lt;
-            }
-          } catch (e) {}
-        }
-        return { rows, source: "stooq" + (time ? " + yahoo" : ""), time };
-      } catch (e) { stooqErr = e; }
-    }
     const { res, source } = await fetchIndex(key, range);
-    return { rows: toRows(res), source, time: (res.meta && res.meta.regularMarketTime) || 0, stooqErr };
+    return { rows: toRows(res), source, time: (res.meta && res.meta.regularMarketTime) || 0 };
   }
 
   // ===== Szeregi czasowe =====
@@ -534,7 +497,7 @@
       if (!eps.length) {
         html += '<div class="empty">W ostatnich 5 latach wskaźnik ani razu nie przekroczył ' + thr + '%.</div>';
       } else {
-        html += '<table class="ep"><thead><tr><th>Okres</th><th class="num">Szczyt</th><th class="num">Indeks</th>' +
+        html += '<table class="ep"><thead><tr><th>Okres</th><th class="num">Szczyt</th><th class="num">Kurs ETF</th>' +
           '<th class="num">vs SMA 200</th><th class="num">RSI 14</th></tr></thead><tbody>';
         eps.forEach(e => {
           const a = e.days[0].d, z = e.days[e.days.length - 1].d, pk = e.peak;
@@ -578,7 +541,7 @@
           '<div class="empty">Brak danych historycznych: źródło „' + g.source + '” zwróciło ' + all.length + ' sesji' +
           (all.length ? ' (' + fmtDay(all[0].d) + ' – ' + fmtDay(all[all.length - 1].d) + ')' : '') +
           '. Do SMA 200 potrzeba min. 200 sesji.' +
-          (g.stooqErr ? '<br>Stooq: ' + g.stooqErr.message : '') + '</div>';
+          '</div>';
       }
       renderHistory();
     } catch (e) {
