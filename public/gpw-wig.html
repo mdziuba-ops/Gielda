@@ -199,7 +199,7 @@
 </main>
 
 <footer>
-  Dane: Yahoo Finance (WIG20.WA, MWIG40.WA) · odświeżanie co 60 s · RSI metodą Wildera · wskaźnik = średnia z dwóch składowych: odległość od SMA 200 i RSI 14 · najedź na składnik, aby zobaczyć regułę punktacji.<br>
+  Dane: Stooq (historia dzienna) i Yahoo Finance (bieżący kurs) · odświeżanie co 60 s · RSI metodą Wildera · wskaźnik = średnia z dwóch składowych: odległość od SMA 200 i RSI 14 · najedź na składnik, aby zobaczyć regułę punktacji.<br>
   Strona ma charakter informacyjny i nie stanowi rekomendacji inwestycyjnej.
 </footer>
 
@@ -217,8 +217,8 @@
 (function () {
   // Symbole Yahoo Finance – kolejne warianty są próbowane, jeśli pierwszy nie istnieje
   const INDEXES = {
-    wig20:  { name: "WIG20",  syms: ["WIG20.WA", "^WIG20"] },
-    mwig40: { name: "mWIG40", syms: ["MWIG40.WA", "^MWIG40"] }
+    wig20:  { name: "WIG20",  syms: ["WIG20.WA", "^WIG20"],   stooq: "wig20" },
+    mwig40: { name: "mWIG40", syms: ["MWIG40.WA", "^MWIG40"], stooq: "mwig40" }
   };
   const KEYS = Object.keys(INDEXES);
 
@@ -349,6 +349,51 @@
     throw lastErr || new Error("Nie udało się pobrać danych");
   }
 
+
+  // Stooq (przez /api/stooq w Workerze) – pełna historia dzienna; Yahoo nie ma historii indeksów GPW
+  async function fetchStooq(key) {
+    const r = await fetch("/api/stooq?s=" + INDEXES[key].stooq, { cache: "no-store" });
+    const text = await r.text();
+    if (!r.ok) { let m = "HTTP " + r.status; try { m = JSON.parse(text).error || m; } catch (e) {} throw new Error(m); }
+    const lines = text.trim().split(/\r?\n/);
+    const head = lines[0].toLowerCase().split(",");
+    const ci = head.indexOf("close"), di = head.indexOf("date");
+    if (ci < 0 || di < 0) throw new Error("Nieoczekiwany format CSV");
+    const rows = [];
+    for (let i = 1; i < lines.length; i++) {
+      const c = lines[i].split(","), v = parseFloat(c[ci]);
+      if (c[di] && v > 0) rows.push({ d: c[di], c: v });
+    }
+    rows.sort((a, b) => (a.d < b.d ? -1 : 1));
+    if (!rows.length) throw new Error("Pusty plik CSV");
+    return rows;
+  }
+
+  // wiersze dzienne indeksu: Stooq (historia) + bieżący kurs z Yahoo; gdy Stooq niedostępny – samo Yahoo
+  async function getRows(key, live, range) {
+    let stooqErr = null;
+    if (isHttp) {
+      try {
+        const rows = await fetchStooq(key);
+        let time = 0;
+        if (live) {
+          try {
+            const { res } = await fetchIndex(key, "5d");
+            const lp = res.meta && res.meta.regularMarketPrice, lt = res.meta && res.meta.regularMarketTime;
+            if (lp && lt) {
+              const day = dayKeyFn(res)(lt), last = rows[rows.length - 1];
+              if (day === last.d) last.c = lp; else if (day > last.d) rows.push({ d: day, c: lp });
+              time = lt;
+            }
+          } catch (e) {}
+        }
+        return { rows, source: "stooq" + (time ? " + yahoo" : ""), time };
+      } catch (e) { stooqErr = e; }
+    }
+    const { res, source } = await fetchIndex(key, range);
+    return { rows: toRows(res), source, time: (res.meta && res.meta.regularMarketTime) || 0, stooqErr };
+  }
+
   // ===== Szeregi czasowe =====
   function dayKeyFn(res) {
     const tz = res.meta && res.meta.exchangeTimezoneName;
@@ -424,7 +469,7 @@
     lv.textContent = lvl[0]; lv.className = "ind-level " + lvl[1];
   }
 
-  function renderQuote(key, rows, res, source) {
+  function renderQuote(key, rows, time, source) {
     const el = document.querySelector('.quote[data-key="' + key + '"]');
     const n = rows.length, last = rows[n - 1], prev = n > 1 ? rows[n - 2] : null;
     el.querySelector(".q-price").textContent = nf.format(last.c);
@@ -438,7 +483,7 @@
       const v = chgAgo(rows, s), e = el.querySelector(sel);
       e.textContent = v == null ? "—" : signed(v) + "%"; colorChg(e, v || 0);
     });
-    const t = res.meta && res.meta.regularMarketTime;
+    const t = time;
     el.querySelector(".q-time").textContent = (t ? fmtTime(t) : fmtDay(last.d)) +
       (source === "pamięć podręczna" ? " · z pamięci" : "");
 
@@ -509,43 +554,31 @@
 
   async function runHistory() {
     const st = document.getElementById("hist-status");
-    st.textContent = "Pobieranie 10 lat notowań (potrzebne do SMA 200 i RSI na początku okresu)…";
+    st.textContent = "Pobieranie historii notowań (potrzebne do SMA 200 i RSI na początku okresu)…";
     try {
       const from = new Date(); from.setFullYear(from.getFullYear() - 5);
       const fromKey = from.toISOString().slice(0, 10);
       const h = {}, diag = {};
       for (const key of KEYS) {
-        // próbuj kolejnych symboli i zakresów, aż wyjdzie historia wystarczająca na SMA 200
-        let best = null, lastErr = null;
-        outer:
-        for (const sym of INDEXES[key].syms) {
-          for (const range of ["10y", "max"]) {
-            try {
-              const { res } = await fetchDaily(sym, range);
-              const all = withIndicators(toRows(res));
-              const ok = all.filter(r => r.d >= fromKey && r.sma != null && r.rsi != null);
-              if (!best || all.length > best.all.length) best = { all, ok, sym, range };
-              if (ok.length) break outer;
-            } catch (e) { lastErr = e; if (!isSymbolErr(e)) throw e; break; }
-          }
-        }
-        if (!best) throw lastErr || new Error("Brak danych");
-        h[key] = best.ok;
-        diag[key] = best;
+        const g = await getRows(key, false, "10y");
+        const all = withIndicators(g.rows);
+        h[key] = all.filter(r => r.d >= fromKey && r.sma != null && r.rsi != null);
+        diag[key] = { all, g };
       }
       hist = h;
       const ref = hist.wig20.length ? hist.wig20 : hist.mwig40;
       st.textContent = ref.length
-        ? "Zakres: " + fmtDay(ref[0].d) + " – " + fmtDay(ref[ref.length - 1].d) + " · " + ref.length + " sesji · wartości na zamknięcie dnia"
+        ? "Zakres: " + fmtDay(ref[0].d) + " – " + fmtDay(ref[ref.length - 1].d) + " · " + ref.length +
+          " sesji · wartości na zamknięcie dnia · źródło: " + diag.wig20.g.source
         : "Brak danych historycznych";
-      // diagnostyka dla indeksów bez wyniku
-      for (const key of KEYS) {
+      for (const key of KEYS) {                  // diagnostyka dla indeksów bez wyniku
         if (hist[key].length) continue;
-        const d = diag[key], a = d.all;
-        const body = document.querySelector('.hist[data-key="' + key + '"] .hist-body');
-        body.innerHTML = '<div class="empty">Brak danych historycznych: Yahoo (' + d.sym + ', zakres ' + d.range +
-          ') zwróciło ' + a.length + ' sesji' + (a.length ? ' (' + fmtDay(a[0].d) + ' – ' + fmtDay(a[a.length - 1].d) + ')' : '') +
-          '. Do SMA 200 potrzeba min. 200 sesji.</div>';
+        const { all, g } = diag[key];
+        document.querySelector('.hist[data-key="' + key + '"] .hist-body').innerHTML =
+          '<div class="empty">Brak danych historycznych: źródło „' + g.source + '” zwróciło ' + all.length + ' sesji' +
+          (all.length ? ' (' + fmtDay(all[0].d) + ' – ' + fmtDay(all[all.length - 1].d) + ')' : '') +
+          '. Do SMA 200 potrzeba min. 200 sesji.' +
+          (g.stooqErr ? '<br>Stooq: ' + g.stooqErr.message : '') + '</div>';
       }
       renderHistory();
     } catch (e) {
@@ -568,18 +601,18 @@
     try {
       for (const key of KEYS) {                 // po kolei – serwery pośredniczące nie lubią równoległych zapytań
         try {
-          const { res, source } = await fetchIndex(key, "2y");
-          const rows = withIndicators(toRows(res));
-          renderQuote(key, rows, res, source);
+          const g = await getRows(key, true, "2y");
+          const rows = withIndicators(g.rows);
+          renderQuote(key, rows, g.time, g.source);
           const last = rows[rows.length - 1];
           renderIndicator("buy", key, last);
           renderIndicator("sell", key, last);
-          sources.add(source);
-          latest = Math.max(latest, (res.meta && res.meta.regularMarketTime) || 0);
+          sources.add(g.source);
+          latest = Math.max(latest, g.time || 0);
         } catch (e) { failed.push(INDEXES[key].name); }
       }
       upd.textContent = sources.size
-        ? "Dane: " + (latest ? fmtTime(latest) : "") + " (" + [...sources].join(", ") + ")"
+        ? "Dane: " + (latest ? fmtTime(latest) + " " : "") + "(" + [...sources].join(", ") + ")"
         : "Brak połączenia ze źródłem danych";
       note.textContent = failed.length
         ? "Nie udało się pobrać danych: " + failed.join(", ") + ". Serwery pośredniczące bywają niedostępne. Ponowna próba za 60 s."
