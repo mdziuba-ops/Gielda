@@ -39,6 +39,15 @@
   .row.inds { grid-template-columns: repeat(4, 1fr); }
   @media (max-width: 1100px) { .row.inds { grid-template-columns: repeat(2, 1fr); } }
   @media (max-width: 760px) { .row.quotes, .row.inds { grid-template-columns: 1fr; } }
+  .row > *, .grid2 > * { min-width: 0; }
+  @media (max-width: 560px) {
+    main { padding: 8px; }
+    header { padding: 8px; }
+    .part { grid-template-columns: 70px 58px 1fr 26px; }
+    .hist-sum b { font-size: 14px; }
+    table.ep { font-size: 11px; }
+  }
+  html { -webkit-text-size-adjust: 100%; }
   .box { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
   .box-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
   .box-head h3 { margin: 0; font-size: 13px; color: var(--muted); font-weight: 600; }
@@ -101,7 +110,7 @@
   .hist-ctrl input, .hist-ctrl select { background: var(--bg); color: var(--text); border: 1px solid var(--border);
     border-radius: 6px; padding: 3px 6px; margin-left: 4px; font-size: 12px; }
   .hist-ctrl input { width: 56px; }
-  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 10px; margin-top: 8px; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 10px; margin-top: 8px; }
   .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
   .panel h3 { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
   .hist-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
@@ -117,6 +126,27 @@
   details .days { color: var(--muted); font-size: 11px; margin-top: 3px; line-height: 1.5; }
   .empty { color: var(--muted); font-size: 12px; padding: 6px 0; }
 
+  /* wykres dziennych wartości wskaźników */
+  .chart-box { margin-bottom: 10px; }
+  .chart-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .chart-legend .lg::before { content: ""; display: inline-block; width: 14px; height: 0; border-top: 2px solid currentColor; vertical-align: middle; margin-right: 5px; }
+  .chart-legend .lg.buy { color: var(--green); }
+  .chart-legend .lg.sell { color: var(--red); }
+  .chart-legend .lg.thr { color: var(--yellow); }
+  .chart-legend .lg.thr::before { border-top-style: dashed; }
+  .chart-wrap { position: relative; touch-action: pan-y; cursor: grab; user-select: none; -webkit-user-select: none; }
+  .chart-wrap.dragging { cursor: grabbing; }
+  .chart-wrap canvas { display: block; width: 100%; }
+  .chart-tip { position: absolute; top: 6px; display: none; background: rgba(13,17,23,.92); border: 1px solid var(--border);
+    border-radius: 6px; padding: 4px 8px; font-size: 11px; pointer-events: none; white-space: nowrap;
+    font-variant-numeric: tabular-nums; line-height: 1.5; }
+  .chart-ctrl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 4px 0 2px; font-size: 12px; color: var(--muted); }
+  .chart-ctrl #range-btns { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+  .chart-ctrl button.active { border-color: var(--accent); color: var(--accent); }
+  .chart-ctrl input[type=date] { background: var(--bg); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 2px 6px; font-size: 12px; color-scheme: dark; }
+  .chart-ctrl .chk { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+  .chart-ctrl .hint { font-size: 11px; }
   .note { font-size: 12px; color: var(--yellow); margin: 0; }
   .note:empty { display: none; }
   footer { text-align: center; color: var(--muted); font-size: 11px; padding: 4px 16px 16px; line-height: 1.5; }
@@ -184,6 +214,14 @@
         <button class="refresh" id="hist-run">⟳ Przelicz</button>
       </div>
     </div>
+    <div class="chart-ctrl">
+      <span>Zakres wykresów:</span>
+      <span id="range-btns"></span>
+      <label>od <input type="date" id="rng-from"></label>
+      <label>do <input type="date" id="rng-to"></label>
+      <label class="chk"><input type="checkbox" id="rng-auto"> skala Y automatyczna</label>
+      <span class="hint">kółko myszy lub szczypanie – zoom · przeciągnij – przesuwanie · dwuklik – cały zakres</span>
+    </div>
     <div class="panel hist" style="margin-top:8px"><div class="hist-body"></div></div>
   </section>
 </main>
@@ -238,7 +276,10 @@
 
   // ===== Pobieranie danych (Yahoo Finance) =====
   const isHttp = location.protocol.startsWith("http");
+  // w aplikacji Android dane pobiera sama aplikacja (bez CORS i serwerów pośredniczących)
+  const hasNative = !!(window.AndroidBridge && window.AndroidBridge.fetch);
   const SOURCES = [
+    hasNative && { name: "aplikacja", timeout: 30000, native: true, url: u => u },
     isHttp && { name: "lokalny serwer", timeout: 15000, url: u => "/api/yahoo?url=" + encodeURIComponent(u) },
     { name: "allorigins", timeout: 25000, url: u => "https://api.allorigins.win/raw?url=" + encodeURIComponent(u) },
     { name: "allorigins/get", timeout: 25000, url: u => "https://api.allorigins.win/get?url=" + encodeURIComponent(u),
@@ -249,7 +290,27 @@
   const badUntil = {};
   let preferred = null;
 
-  async function fetchJson(url, ms) {
+  const nativeCbs = {};
+  let nativeSeq = 0;
+  window.__nativeFetchDone = (id, ok, body) => {
+    const cb = nativeCbs[id];
+    if (cb) { delete nativeCbs[id]; cb(ok, body); }
+  };
+  function nativeFetch(url, ms) {
+    return new Promise((resolve, reject) => {
+      const id = String(++nativeSeq);
+      const t = setTimeout(() => { delete nativeCbs[id]; reject(new Error("Przekroczony czas")); }, ms);
+      nativeCbs[id] = (ok, body) => {
+        clearTimeout(t);
+        if (!ok) return reject(new Error(body));
+        try { resolve(JSON.parse(body)); } catch (e) { reject(e); }
+      };
+      window.AndroidBridge.fetch(id, url);
+    });
+  }
+
+  async function fetchJson(url, ms, native) {
+    if (native) return nativeFetch(url, ms);
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), ms);
     try {
@@ -280,7 +341,7 @@
     let lastErr;
     for (const src of list) {
       try {
-        let j = await fetchJson(src.url(yUrl), src.timeout);
+        let j = await fetchJson(src.url(yUrl), src.timeout, src.native);
         if (src.parse) j = src.parse(j);
         const res = j && j.chart && j.chart.result && j.chart.result[0];
         if (!res || !res.timestamp) throw new Error("Brak danych");
@@ -420,6 +481,258 @@
     : (k % 10 >= 2 && k % 10 <= 4 && (k % 100 < 12 || k % 100 > 14)) ? "sesje" : "sesji";
   let hist = null;
 
+  // ----- Wykres dziennych wartości wskaźników Kup i Sprzedaj (zoom, przesuwanie, wybór zakresu dat) -----
+  // Strona dostarcza: CHART_KEYS (lista kluczy) oraz chartPoints(key) -> [{ d, t, buy, sell }].
+  const chartState = {};                      // key -> { wrap, pts, thr, hover, vis, hideTip }
+  const CH = { H: 230, L: 36, R: 8, T: 8, B: 20 };
+  const DAY = 86400000;
+  const MON = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"];
+  let view = null;                            // { from, to } w ms; null = cały zakres
+  let autoY = false;
+  const tms = d => Date.parse(d + "T00:00:00Z");
+  const isoDay = t => new Date(t).toISOString().slice(0, 10);
+
+  function dataBounds() {
+    let lo = Infinity, hi = -Infinity;
+    Object.keys(chartState).forEach(k => {
+      const a = chartState[k].pts;
+      if (a.length) { lo = Math.min(lo, a[0].t); hi = Math.max(hi, a[a.length - 1].t); }
+    });
+    return isFinite(lo) ? [lo, hi] : null;
+  }
+  function curView() { const b = dataBounds(); return view || { from: b[0], to: b[1] }; }
+  function presetFrom(m) {
+    const d = new Date(dataBounds()[1]);
+    d.setUTCMonth(d.getUTCMonth() - m);
+    return d.getTime();
+  }
+  function redrawCharts() {
+    Object.keys(chartState).forEach(k => { const s = chartState[k]; if (s.hideTip) s.hideTip(); drawChart(k); });
+  }
+  function setView(from, to) {
+    const b = dataBounds();
+    if (!b) return;
+    const [lo, hi] = b, MIN = 20 * DAY;
+    if (to - from < MIN) { const c = (from + to) / 2; from = c - MIN / 2; to = c + MIN / 2; }
+    if (to - from >= hi - lo - DAY) view = null;
+    else {
+      if (from < lo) { to += lo - from; from = lo; }
+      if (to > hi) { from -= to - hi; to = hi; }
+      view = { from: Math.max(from, lo), to };
+    }
+    syncControls();
+    redrawCharts();
+  }
+  function syncControls() {
+    const bd = dataBounds();
+    if (!bd) return;
+    const [lo, hi] = bd, v = curView();
+    const f = document.getElementById("rng-from"), t = document.getElementById("rng-to");
+    f.min = t.min = isoDay(lo); f.max = t.max = isoDay(hi);
+    f.value = isoDay(v.from); t.value = isoDay(v.to);
+    document.querySelectorAll("#range-btns button").forEach(b => {
+      const m = +b.dataset.m;
+      const on = m === 0 ? !view : view && Math.abs(view.to - hi) < 3 * DAY && Math.abs(view.from - presetFrom(m)) < 3 * DAY;
+      b.classList.toggle("active", !!on);
+    });
+  }
+  (function initRangeControls() {
+    const box = document.getElementById("range-btns");
+    [["3M", 3], ["6M", 6], ["1R", 12], ["2L", 24], ["3L", 36], ["5L", 0]].forEach(([label, m]) => {
+      const b = document.createElement("button");
+      b.className = "refresh"; b.textContent = label; b.dataset.m = m;
+      b.title = m === 0 ? "Cały zakres (5 lat)" : "Ostatnie " + label;
+      b.addEventListener("click", () => {
+        const bd = dataBounds();
+        if (!bd) return;
+        if (m === 0) setView(bd[0], bd[1]); else setView(presetFrom(m), bd[1]);
+      });
+      box.appendChild(b);
+    });
+    const onDate = () => {
+      const a = Date.parse(document.getElementById("rng-from").value),
+            b = Date.parse(document.getElementById("rng-to").value);
+      if (isFinite(a) && isFinite(b) && a < b) setView(a, b);
+    };
+    document.getElementById("rng-from").addEventListener("change", onDate);
+    document.getElementById("rng-to").addEventListener("change", onDate);
+    document.getElementById("rng-auto").addEventListener("change", e => { autoY = e.target.checked; redrawCharts(); });
+  })();
+
+  function drawChart(key) {
+    const st = chartState[key];
+    if (!st || !st.wrap.isConnected) return;
+    const cv = st.wrap.querySelector("canvas");
+    const W = st.wrap.clientWidth, H = CH.H;
+    if (!W) return;
+    // widoczny wycinek danych
+    const v = view || { from: -Infinity, to: Infinity }, all = st.pts;
+    let i0 = 0, i1 = all.length - 1;
+    while (i0 < all.length - 1 && all[i0].t < v.from) i0++;
+    while (i1 > i0 && all[i1].t > v.to) i1--;
+    const pts = all.slice(i0, i1 + 1), m = pts.length;
+    st.vis = { i0, m };
+
+    const dpr = window.devicePixelRatio || 1;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    cv.style.height = H + "px";
+    const g = cv.getContext("2d");
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, W, H);
+    const { L, R, T, B } = CH, pw = W - L - R, ph = H - T - B;
+    let ymax = 100;
+    if (autoY) {
+      let mx = st.thr;
+      pts.forEach(p => { mx = Math.max(mx, p.buy, p.sell); });
+      ymax = [12, 20, 40, 60, 80, 100].find(x => x >= mx * 1.1) || 100;
+    }
+    const X = i => L + (m > 1 ? i / (m - 1) : 0.5) * pw;
+    const Y = val => T + (1 - Math.min(val, ymax) / ymax) * ph;
+
+    // siatka pozioma + opisy osi Y
+    g.font = "10px -apple-system, Segoe UI, Roboto, Arial, sans-serif";
+    g.lineWidth = 1; g.textAlign = "right"; g.textBaseline = "middle";
+    for (let k = 0; k <= 4; k++) {
+      const val = ymax / 4 * k, y = Math.round(Y(val)) + 0.5;
+      g.strokeStyle = "#21262d"; g.beginPath(); g.moveTo(L, y); g.lineTo(W - R, y); g.stroke();
+      g.fillStyle = "#8b949e"; g.fillText(pf.format(val) + "%", L - 5, y);
+    }
+    // podziały osi X: lata / miesiące / dni – zależnie od szerokości zakresu
+    g.textAlign = "center"; g.textBaseline = "top";
+    const tick = (i, label) => {
+      const x = Math.round(X(i)) + 0.5;
+      g.strokeStyle = "#21262d"; g.beginPath(); g.moveTo(x, T); g.lineTo(x, T + ph); g.stroke();
+      g.fillStyle = "#8b949e"; g.fillText(label, x, T + ph + 5);
+    };
+    const span = (pts[m - 1].t - pts[0].t) / DAY;
+    if (span > 800) {
+      let py = null;
+      pts.forEach((p, i) => { const y = p.d.slice(0, 4); if (py !== null && y !== py) tick(i, y); py = y; });
+    } else if (span > 70) {
+      let pm = null;
+      pts.forEach((p, i) => {
+        const mo = +p.d.slice(5, 7);
+        if (pm !== null && mo !== pm && (span <= 400 || mo % 3 === 1)) tick(i, mo === 1 ? p.d.slice(0, 4) : MON[mo - 1]);
+        pm = mo;
+      });
+    } else {
+      const k = Math.max(1, Math.ceil(m / 6));
+      for (let i = k; i < m; i += k) tick(i, pts[i].d.slice(8, 10) + "." + pts[i].d.slice(5, 7));
+    }
+    // linia progu
+    const ty = Math.round(Y(st.thr)) + 0.5;
+    g.save(); g.setLineDash([5, 4]); g.strokeStyle = "#d29922"; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(L, ty); g.lineTo(W - R, ty); g.stroke(); g.restore();
+    // linie wskaźników
+    const line = (field, color) => {
+      g.strokeStyle = color; g.lineWidth = 1.3; g.lineJoin = "round"; g.beginPath();
+      pts.forEach((p, i) => { const x = X(i), y = Y(p[field]); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
+      g.stroke();
+    };
+    line("sell", "#f85149");
+    line("buy", "#3fb950");
+    if (m < 60) {                              // przy dużym przybliżeniu pokaż punkty sesji
+      [["buy", "#3fb950"], ["sell", "#f85149"]].forEach(([f, c]) => {
+        g.fillStyle = c; pts.forEach((p, i) => { g.beginPath(); g.arc(X(i), Y(p[f]), 1.8, 0, Math.PI * 2); g.fill(); });
+      });
+    }
+    // znacznik pod kursorem
+    const j = st.hover == null ? -1 : st.hover - i0;
+    if (j >= 0 && j < m) {
+      const p = pts[j], x = Math.round(X(j)) + 0.5;
+      g.strokeStyle = "#8b949e"; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(x, T); g.lineTo(x, T + ph); g.stroke();
+      [["buy", "#3fb950"], ["sell", "#f85149"]].forEach(([f, c]) => {
+        g.fillStyle = c; g.beginPath(); g.arc(X(j), Y(p[f]), 3, 0, Math.PI * 2); g.fill();
+      });
+    }
+  }
+
+  function attachChart(key, wrap, thr) {
+    const st = chartState[key] = { wrap, pts: chartPoints(key), thr, hover: null, vis: { i0: 0, m: 0 } };
+    const tip = wrap.querySelector(".chart-tip");
+    const geom = () => { const r = wrap.getBoundingClientRect(); return { r, pw: r.width - CH.L - CH.R }; };
+    const hideTip = () => { st.hover = null; tip.style.display = "none"; };
+    st.hideTip = hideTip;
+    const showAt = clientX => {
+      const { r, pw } = geom(), { i0, m } = st.vis;
+      if (!m) return;
+      const j = clamp(Math.round((clientX - r.left - CH.L) / pw * (m - 1)), 0, m - 1);
+      st.hover = i0 + j; drawChart(key);
+      const p = st.pts[st.hover];
+      tip.innerHTML = fmtDay(p.d) + '<br><span class="up">Kup ' + pf.format(p.buy) + '%</span> · <span class="down">Sprzedaj ' +
+        pf.format(p.sell) + '%</span>';
+      tip.style.display = "block";
+      const px = CH.L + (m > 1 ? j / (m - 1) : 0.5) * pw;
+      tip.style.left = (px > r.width / 2 ? px - tip.offsetWidth - 10 : px + 10) + "px";
+    };
+    const zoomAt = (clientX, f) => {
+      const { r, pw } = geom(), v = curView();
+      const fr = clamp((clientX - r.left - CH.L) / pw, 0, 1), tc = v.from + fr * (v.to - v.from);
+      const span = (v.to - v.from) * f;
+      setView(tc - fr * span, tc + (1 - fr) * span);
+    };
+
+    const ptrs = new Map();                    // pointerId -> clientX (mysz lub palce)
+    let drag = null, pinch = null;
+    wrap.addEventListener("pointerdown", e => {
+      try { wrap.setPointerCapture(e.pointerId); } catch (err) {}
+      ptrs.set(e.pointerId, e.clientX);
+      const v = curView();
+      if (ptrs.size === 1) { drag = { x0: e.clientX, from: v.from, to: v.to, moved: false }; pinch = null; }
+      else if (ptrs.size === 2) {
+        const xs = [...ptrs.values()];
+        drag = null;
+        pinch = { d0: Math.abs(xs[0] - xs[1]) || 1, from: v.from, to: v.to, mid: (xs[0] + xs[1]) / 2 };
+      }
+    });
+    wrap.addEventListener("pointermove", e => {
+      if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, e.clientX);
+      const { r, pw } = geom();
+      if (pinch && ptrs.size === 2) {
+        const xs = [...ptrs.values()], d = Math.abs(xs[0] - xs[1]) || 1;
+        const fr = clamp((pinch.mid - r.left - CH.L) / pw, 0, 1), tc = pinch.from + fr * (pinch.to - pinch.from);
+        const span = (pinch.to - pinch.from) * (pinch.d0 / d);
+        setView(tc - fr * span, tc + (1 - fr) * span);
+      } else if (drag) {
+        const dx = e.clientX - drag.x0;
+        if (!drag.moved && Math.abs(dx) > 4) { drag.moved = true; hideTip(); wrap.classList.add("dragging"); }
+        if (drag.moved) {
+          const sh = -dx / pw * (drag.to - drag.from);
+          setView(drag.from + sh, drag.to + sh);
+        }
+      } else if (e.pointerType === "mouse") showAt(e.clientX);
+    });
+    const end = e => {
+      ptrs.delete(e.pointerId);
+      if (drag && !drag.moved && e.type === "pointerup") showAt(e.clientX);     // dotyk: pokaż wartości z dnia
+      drag = null;
+      if (ptrs.size < 2) pinch = null;
+      wrap.classList.remove("dragging");
+    };
+    wrap.addEventListener("pointerup", end);
+    wrap.addEventListener("pointercancel", end);
+    wrap.addEventListener("pointerleave", e => { if (e.pointerType === "mouse" && !drag) { hideTip(); drawChart(key); } });
+    wrap.addEventListener("wheel", e => {
+      e.preventDefault();
+      const { pw } = geom(), v = curView();
+      if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+        const sh = (e.deltaX || e.deltaY) / pw * (v.to - v.from) * 0.5;
+        setView(v.from + sh, v.to + sh);
+      } else zoomAt(e.clientX, e.deltaY > 0 ? 1.25 : 0.8);
+    }, { passive: false });
+    wrap.addEventListener("dblclick", () => { const b = dataBounds(); if (b) setView(b[0], b[1]); });
+    drawChart(key);
+  }
+  window.addEventListener("resize", () => Object.keys(chartState).forEach(drawChart));
+  const CHART_KEYS = ["gold"];
+  function chartPoints() {
+    return hist.map(r => {
+      const b = INDICATORS.buy.parts(r.dist, r.rsi), s = INDICATORS.sell.parts(r.dist, r.rsi);
+      return { d: r.d, t: tms(r.d), buy: (b.ma + b.rsi) / 2, sell: (s.ma + s.rsi) / 2 };
+    });
+  }
+
   function renderHistory() {
     if (!hist) return;
     const thr = parseFloat(document.getElementById("hist-thr").value) || 60;
@@ -434,7 +747,11 @@
       if (e && r.i - e.lastI <= 5) { e.days.push(r); e.lastI = r.i; if (r.pct > e.peak.pct) e.peak = r; }
       else eps.push({ days: [r], lastI: r.i, peak: r });
     });
-    let html = '<div class="hist-sum">' +
+    let html = '<div class="chart-box">' +
+      '<div class="chart-legend"><span class="lg buy">Kup</span><span class="lg sell">Sprzedaj</span>' +
+      '<span class="lg thr">próg ' + thr + '%</span><span>wartość dzienna</span></div>' +
+      '<div class="chart-wrap"><canvas></canvas><div class="chart-tip"></div></div></div>' +
+      '<div class="hist-sum">' +
       '<div><label>Sesje &gt; ' + thr + '%</label><b>' + hits.length + '</b></div>' +
       '<div><label>Epizody</label><b>' + eps.length + '</b></div>' +
       '<div><label>Maksimum (5 lat)</label><b>' + pf.format(max.pct) + '%</b><label>' + fmtDay(max.d) + '</label></div></div>';
@@ -456,6 +773,8 @@
       html += '</tbody></table>';
     }
     document.querySelector(".hist-body").innerHTML = html;
+    attachChart("gold", document.querySelector(".hist-body .chart-wrap"), thr);
+    syncControls();
   }
 
   async function runHistory() {
@@ -471,7 +790,7 @@
         hist.length + " sesji · wartości na zamknięcie dnia";
       renderHistory();
     } catch (e) {
-      st.textContent = "Nie udało się pobrać danych historycznych – spróbuj „Przelicz” lub uruchom stronę przez gielda_server.py.";
+      st.textContent = "Nie udało się pobrać danych historycznych – spróbuj „Przelicz”" + (hasNative ? "." : " lub uruchom stronę przez gielda_server.py.");
     }
   }
   document.getElementById("hist-run").addEventListener("click", runHistory);
@@ -494,8 +813,8 @@
       note.textContent = "";
     } catch (e) {
       upd.textContent = "Brak połączenia ze źródłem danych";
-      note.textContent = "Nie udało się pobrać danych – publiczne serwery pośredniczące bywają niedostępne. " +
-        "Najpewniej działa uruchomienie strony przez gielda_server.py (http://localhost:8000/zloto-pln.html). Ponowna próba za 60 s.";
+      note.textContent = (hasNative ? "Nie udało się pobrać danych. " : "Nie udało się pobrać danych – publiczne serwery pośredniczące bywają niedostępne. ") +
+        (hasNative ? "Sprawdź połączenie z internetem." : "Najpewniej działa uruchomienie strony przez gielda_server.py (http://localhost:8000/zloto-pln.html).") + " Ponowna próba za 60 s.";
     } finally { updating = false; }
   }
   document.getElementById("refresh").addEventListener("click", update);
