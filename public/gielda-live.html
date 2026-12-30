@@ -132,6 +132,7 @@
   .chart-legend .lg::before { content: ""; display: inline-block; width: 14px; height: 0; border-top: 2px solid currentColor; vertical-align: middle; margin-right: 5px; }
   .chart-legend .lg.buy { color: var(--green); }
   .chart-legend .lg.sell { color: var(--red); }
+  .chart-legend .lg.px { color: var(--accent); }
   .chart-legend .lg.thr { color: var(--yellow); }
   .chart-legend .lg.thr::before { border-top-style: dashed; }
   .chart-wrap { position: relative; touch-action: pan-y; cursor: grab; user-select: none; -webkit-user-select: none; }
@@ -556,7 +557,7 @@
         .filter(([d]) => d >= fromKey && vixMap[d] != null && ind[d].sma && ind[d].rsi != null)
         .map(([d]) => {
           const x = ind[d], dist = (x.close / x.sma - 1) * 100;
-          return { d, vix: vixMap[d], dist, rsi: x.rsi };
+          return { d, vix: vixMap[d], dist, rsi: x.rsi, c: x.close };
         });
     }
     const first = hist.ndx[0], last = hist.ndx[hist.ndx.length - 1];
@@ -566,7 +567,7 @@
 
   // ----- Wykres dziennych wartości wskaźników Kup i Sprzedaj (zoom, przesuwanie, wybór zakresu dat) -----
   const chartState = {};                      // key -> { wrap, pts, thr, hover, vis, hideTip }
-  const CH = { H: 230, L: 36, R: 8, T: 8, B: 20 };
+  const CH = { H: 230, L: 36, R: 54, T: 8, B: 20 };
   const DAY = 86400000;
   const MON = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"];
   let view = null;                            // { from, to } w ms; null = cały zakres
@@ -577,7 +578,7 @@
   function chartPoints(key) {
     return hist[key].map(r => {
       const b = kupParts(r.vix, r.dist, r.rsi), s = sellParts(r.vix, r.dist, r.rsi);
-      return { d: r.d, t: tms(r.d), buy: (b.vix + b.ma + b.rsi) / 3, sell: (s.vix + s.ma + s.rsi) / 3 };
+      return { d: r.d, t: tms(r.d), buy: (b.vix + b.ma + b.rsi) / 3, sell: (s.vix + s.ma + s.rsi) / 3, c: r.c };
     });
   }
   function dataBounds() {
@@ -670,6 +671,13 @@
     }
     const X = i => L + (m > 1 ? i / (m - 1) : 0.5) * pw;
     const Y = val => T + (1 - Math.min(val, ymax) / ymax) * ph;
+    // prawa oś: kurs instrumentu (skala dopasowana do widocznego zakresu)
+    let cmin = Infinity, cmax = -Infinity;
+    pts.forEach(p => { if (p.c < cmin) cmin = p.c; if (p.c > cmax) cmax = p.c; });
+    const pad = (cmax - cmin) * 0.06 || cmax * 0.01 || 1;
+    cmin -= pad; cmax += pad;
+    const YC = c => T + (1 - (c - cmin) / (cmax - cmin)) * ph;
+    const pfx = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: cmax >= 1000 ? 0 : cmax >= 100 ? 1 : 2 });
 
     // siatka pozioma + opisy osi Y
     g.font = "10px -apple-system, Segoe UI, Roboto, Arial, sans-serif";
@@ -678,6 +686,9 @@
       const val = ymax / 4 * k, y = Math.round(Y(val)) + 0.5;
       g.strokeStyle = "#21262d"; g.beginPath(); g.moveTo(L, y); g.lineTo(W - R, y); g.stroke();
       g.fillStyle = "#8b949e"; g.fillText(pf.format(val) + "%", L - 5, y);
+      g.textAlign = "left"; g.fillStyle = "#58a6ff";
+      g.fillText(pfx.format(cmin + (cmax - cmin) / 4 * k), W - R + 5, y);
+      g.textAlign = "right";
     }
     // podziały osi X: lata / miesiące / dni – zależnie od szerokości zakresu
     g.textAlign = "center"; g.textBaseline = "top";
@@ -705,6 +716,10 @@
     const ty = Math.round(Y(st.thr)) + 0.5;
     g.save(); g.setLineDash([5, 4]); g.strokeStyle = "#d29922"; g.lineWidth = 1;
     g.beginPath(); g.moveTo(L, ty); g.lineTo(W - R, ty); g.stroke(); g.restore();
+    // kurs instrumentu (prawa oś)
+    g.strokeStyle = "#58a6ff"; g.lineWidth = 1.2; g.lineJoin = "round"; g.globalAlpha = 0.85; g.beginPath();
+    pts.forEach((p, i) => { const x = X(i), y = YC(p.c); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
+    g.stroke(); g.globalAlpha = 1;
     // linie wskaźników
     const line = (field, color) => {
       g.strokeStyle = color; g.lineWidth = 1.3; g.lineJoin = "round"; g.beginPath();
@@ -727,6 +742,7 @@
       [["buy", "#3fb950"], ["sell", "#f85149"]].forEach(([f, c]) => {
         g.fillStyle = c; g.beginPath(); g.arc(X(j), Y(p[f]), 3, 0, Math.PI * 2); g.fill();
       });
+      g.fillStyle = "#58a6ff"; g.beginPath(); g.arc(X(j), YC(p.c), 3, 0, Math.PI * 2); g.fill();
     }
   }
 
@@ -743,7 +759,7 @@
       st.hover = i0 + j; drawChart(key);
       const p = st.pts[st.hover];
       tip.innerHTML = fmtDay(p.d) + '<br><span class="up">Kup ' + pf.format(p.buy) + '%</span> · <span class="down">Sprzedaj ' +
-        pf.format(p.sell) + '%</span>';
+        pf.format(p.sell) + '%</span><br><span style="color:#58a6ff">Kurs ' + nf.format(p.c) + '</span>';
       tip.style.display = "block";
       const px = CH.L + (m > 1 ? j / (m - 1) : 0.5) * pw;
       tip.style.left = (px > r.width / 2 ? px - tip.offsetWidth - 10 : px + 10) + "px";
@@ -832,7 +848,7 @@
       });
       let html = '<div class="chart-box">' +
         '<div class="chart-legend"><span class="lg buy">Kup</span><span class="lg sell">Sprzedaj</span>' +
-        '<span class="lg thr">próg ' + thr + '%</span><span>wartość dzienna</span></div>' +
+        '<span class="lg px">kurs (prawa oś)</span><span class="lg thr">próg ' + thr + '%</span><span>wartość dzienna</span></div>' +
         '<div class="chart-wrap"><canvas></canvas><div class="chart-tip"></div></div></div>' +
         '<div class="hist-sum">' +
         '<div><label>Sesje &gt; ' + thr + '%</label><b>' + hits.length + '</b></div>' +
