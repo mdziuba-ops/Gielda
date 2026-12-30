@@ -6,10 +6,18 @@
 <title>Giełda na żywo – Nasdaq 100 · S&amp;P 500 · VIX</title>
 <style>
   :root {
-    --bg: #0d1117; --card: #161b22; --panel: #11161d; --border: #30363d;
+    --bg: #0d1117; --card: #161b22; --panel: #11161d; --border: var(--track);
     --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff;
-    --green: #3fb950; --red: #f85149; --yellow: #d29922;
+    --green: #3fb950; --red: #f85149; --yellow: #d29922;    --line: #21262d; --track: #30363d; --hover: #1c2430; --tipbg: rgba(13,17,23,.92); --scheme: dark;
   }
+  html[data-theme="light"] {
+    --bg: #f6f8fa; --card: #ffffff; --panel: #f6f8fa; --border: #d0d7de;
+    --text: #1f2328; --muted: #59636e; --accent: #0969da;
+    --green: #1a7f37; --red: #cf222e; --yellow: #9a6700;
+    --line: #e1e4e8; --track: #d8dee4; --hover: #eaeef2; --tipbg: rgba(255,255,255,.95); --scheme: light;
+  }
+  a.back { color: var(--accent); text-decoration: none; font-size: 12px; }
+  a.back:hover { text-decoration: underline; }
   * { box-sizing: border-box; }
   body {
     margin: 0; background: var(--bg); color: var(--text); font-size: 13px;
@@ -67,7 +75,7 @@
   .zones { display: grid; height: 100%; border-radius: 3px; overflow: hidden; }
   .zones.rsi { grid-template-columns: 30fr 40fr 30fr; }
   .zones.rsi i:nth-child(1) { background: rgba(63,185,80,.55); }
-  .zones.rsi i:nth-child(2) { background: #30363d; }
+  .zones.rsi i:nth-child(2) { background: var(--track); }
   .zones.rsi i:nth-child(3) { background: rgba(248,81,73,.55); }
   .zones.vix { grid-template-columns: 15fr 5fr 15fr 15fr; }
   .zones.vix i:nth-child(1) { background: rgba(248,81,73,.45); }
@@ -100,7 +108,7 @@
   .part { display: grid; grid-template-columns: 74px 62px 1fr 30px; align-items: center; gap: 6px; font-size: 12px; cursor: help; }
   .part .pl { color: var(--muted); white-space: nowrap; }
   .part .pin { font-variant-numeric: tabular-nums; text-align: right; }
-  .part .pbar { height: 5px; background: #30363d; border-radius: 3px; overflow: hidden; }
+  .part .pbar { height: 5px; background: var(--track); border-radius: 3px; overflow: hidden; }
   .part .pbar div { height: 100%; width: 0; background: var(--accent); transition: width .4s ease; }
   .part .pv { text-align: right; font-variant-numeric: tabular-nums; }
 
@@ -120,7 +128,7 @@
   table.ep { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
   table.ep th { text-align: left; color: var(--muted); font-weight: 600; font-size: 11px;
     border-bottom: 1px solid var(--border); padding: 4px 6px; }
-  table.ep td { border-bottom: 1px solid #21262d; padding: 4px 6px; vertical-align: top; }
+  table.ep td { border-bottom: 1px solid var(--line); padding: 4px 6px; vertical-align: top; }
   table.ep td.num, table.ep th.num { text-align: right; }
   details summary { cursor: pointer; color: var(--accent); font-size: 11px; }
   details .days { color: var(--muted); font-size: 11px; margin-top: 3px; line-height: 1.5; }
@@ -141,11 +149,11 @@
   .chart-ctrl #range-btns { display: inline-flex; gap: 4px; flex-wrap: wrap; }
   .chart-ctrl button.active { border-color: var(--accent); color: var(--accent); }
   .chart-ctrl input[type=date] { background: var(--bg); color: var(--text); border: 1px solid var(--border);
-    border-radius: 6px; padding: 2px 6px; font-size: 12px; color-scheme: dark; }
+    border-radius: 6px; padding: 2px 6px; font-size: 12px; color-scheme: var(--scheme); }
   .chart-ctrl .chk { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
   .chart-ctrl .hint { font-size: 11px; }
   .chart-wrap canvas { display: block; width: 100%; }
-  .chart-tip { position: absolute; top: 6px; display: none; background: rgba(13,17,23,.92); border: 1px solid var(--border);
+  .chart-tip { position: absolute; top: 6px; display: none; background: var(--tipbg); border: 1px solid var(--border);
     border-radius: 6px; padding: 4px 8px; font-size: 11px; pointer-events: none; white-space: nowrap;
     font-variant-numeric: tabular-nums; line-height: 1.5; }
 
@@ -153,16 +161,19 @@
   .note:empty { display: none; }
   footer { text-align: center; color: var(--muted); font-size: 11px; padding: 4px 16px 16px; line-height: 1.5; }
 </style>
+<script>try{var t=localStorage.getItem("gielda_theme");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
 </head>
 <body>
 
 <header>
   <h1>📈 Giełda na żywo <span>Nasdaq 100 · S&amp;P 500 · VIX</span></h1>
   <div class="status">
+    <a class="back" href="index.html">← menu</a>
     <div>Warszawa <b id="clock-pl">--:--:--</b></div>
     <div>Nowy Jork <b id="clock-ny">--:--:--</b></div>
     <div><span id="market-dot" class="dot closed"></span><b id="market-status">—</b></div>
     <div id="updated">Ładowanie danych…</div>
+    <button class="refresh" id="theme-toggle"></button>
     <button class="refresh" id="refresh" title="Odśwież teraz">⟳ Odśwież</button>
   </div>
 </header>
@@ -657,6 +668,8 @@
     st.vis = { i0, m };
 
     const dpr = window.devicePixelRatio || 1;
+    const _cs = getComputedStyle(document.documentElement);
+    const GRID = _cs.getPropertyValue("--line").trim(), MUTED = _cs.getPropertyValue("--muted").trim(), ACCENT = _cs.getPropertyValue("--accent").trim();
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
     cv.style.height = H + "px";
     const g = cv.getContext("2d");
@@ -684,9 +697,9 @@
     g.lineWidth = 1; g.textAlign = "right"; g.textBaseline = "middle";
     for (let k = 0; k <= 4; k++) {
       const val = ymax / 4 * k, y = Math.round(Y(val)) + 0.5;
-      g.strokeStyle = "#21262d"; g.beginPath(); g.moveTo(L, y); g.lineTo(W - R, y); g.stroke();
-      g.fillStyle = "#8b949e"; g.fillText(pf.format(val) + "%", L - 5, y);
-      g.textAlign = "left"; g.fillStyle = "#58a6ff";
+      g.strokeStyle = GRID; g.beginPath(); g.moveTo(L, y); g.lineTo(W - R, y); g.stroke();
+      g.fillStyle = MUTED; g.fillText(pf.format(val) + "%", L - 5, y);
+      g.textAlign = "left"; g.fillStyle = ACCENT;
       g.fillText(pfx.format(cmin + (cmax - cmin) / 4 * k), W - R + 5, y);
       g.textAlign = "right";
     }
@@ -694,8 +707,8 @@
     g.textAlign = "center"; g.textBaseline = "top";
     const tick = (i, label) => {
       const x = Math.round(X(i)) + 0.5;
-      g.strokeStyle = "#21262d"; g.beginPath(); g.moveTo(x, T); g.lineTo(x, T + ph); g.stroke();
-      g.fillStyle = "#8b949e"; g.fillText(label, x, T + ph + 5);
+      g.strokeStyle = GRID; g.beginPath(); g.moveTo(x, T); g.lineTo(x, T + ph); g.stroke();
+      g.fillStyle = MUTED; g.fillText(label, x, T + ph + 5);
     };
     const span = (pts[m - 1].t - pts[0].t) / DAY;
     if (span > 800) {
@@ -717,7 +730,7 @@
     g.save(); g.setLineDash([5, 4]); g.strokeStyle = "#d29922"; g.lineWidth = 1;
     g.beginPath(); g.moveTo(L, ty); g.lineTo(W - R, ty); g.stroke(); g.restore();
     // kurs instrumentu (prawa oś)
-    g.strokeStyle = "#58a6ff"; g.lineWidth = 1.2; g.lineJoin = "round"; g.globalAlpha = 0.85; g.beginPath();
+    g.strokeStyle = ACCENT; g.lineWidth = 1.2; g.lineJoin = "round"; g.globalAlpha = 0.85; g.beginPath();
     pts.forEach((p, i) => { const x = X(i), y = YC(p.c); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
     g.stroke(); g.globalAlpha = 1;
     // linie wskaźników
@@ -737,12 +750,12 @@
     const j = st.hover == null ? -1 : st.hover - i0;
     if (j >= 0 && j < m) {
       const p = pts[j], x = Math.round(X(j)) + 0.5;
-      g.strokeStyle = "#8b949e"; g.lineWidth = 1;
+      g.strokeStyle = MUTED; g.lineWidth = 1;
       g.beginPath(); g.moveTo(x, T); g.lineTo(x, T + ph); g.stroke();
       [["buy", "#3fb950"], ["sell", "#f85149"]].forEach(([f, c]) => {
         g.fillStyle = c; g.beginPath(); g.arc(X(j), Y(p[f]), 3, 0, Math.PI * 2); g.fill();
       });
-      g.fillStyle = "#58a6ff"; g.beginPath(); g.arc(X(j), YC(p.c), 3, 0, Math.PI * 2); g.fill();
+      g.fillStyle = ACCENT; g.beginPath(); g.arc(X(j), YC(p.c), 3, 0, Math.PI * 2); g.fill();
     }
   }
 
@@ -759,7 +772,7 @@
       st.hover = i0 + j; drawChart(key);
       const p = st.pts[st.hover];
       tip.innerHTML = fmtDay(p.d) + '<br><span class="up">Kup ' + pf.format(p.buy) + '%</span> · <span class="down">Sprzedaj ' +
-        pf.format(p.sell) + '%</span><br><span style="color:#58a6ff">Kurs ' + nf.format(p.c) + '</span>';
+        pf.format(p.sell) + '%</span><br><span style="color:var(--accent)">Kurs ' + nf.format(p.c) + '</span>';
       tip.style.display = "block";
       const px = CH.L + (m > 1 ? j / (m - 1) : 0.5) * pw;
       tip.style.left = (px > r.width / 2 ? px - tip.offsetWidth - 10 : px + 10) + "px";
@@ -958,6 +971,21 @@
   }
   tick();
   setInterval(tick, 1000);
+})();
+</script>
+<script>
+(function () {
+  var b = document.getElementById("theme-toggle");
+  function cur() { return document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark"; }
+  function label() { b.textContent = cur() === "light" ? "🌙 Ciemny" : "☀ Jasny"; b.title = "Przełącz motyw jasny / ciemny"; }
+  b.addEventListener("click", function () {
+    var n = cur() === "light" ? "dark" : "light";
+    document.documentElement.setAttribute("data-theme", n);
+    try { localStorage.setItem("gielda_theme", n); } catch (e) {}
+    label();
+    window.dispatchEvent(new Event("resize"));      // przerysuj wykresy w nowych kolorach
+  });
+  label();
 })();
 </script>
 </body>

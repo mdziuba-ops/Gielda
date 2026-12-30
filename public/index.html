@@ -1,11 +1,35 @@
 <!DOCTYPE html>
 <html lang="pl"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Giełda</title>
-<style>body{margin:0;min-height:100vh;display:grid;place-content:center;gap:12px;padding:16px;background:#0d1117;color:#e6edf3;font:16px -apple-system,Segoe UI,Roboto,Arial,sans-serif}
-a{display:block;padding:14px 28px;border:1px solid #30363d;border-radius:10px;background:#161b22;color:#58a6ff;text-decoration:none;text-align:center}a:hover{border-color:#58a6ff}</style></head>
+<style>
+:root{--bg:#0d1117;--card:#161b22;--border:#30363d;--text:#e6edf3;--muted:#8b949e;--accent:#58a6ff}
+html[data-theme="light"]{--bg:#f6f8fa;--card:#ffffff;--border:#d0d7de;--text:#1f2328;--muted:#59636e;--accent:#0969da}
+body{margin:0;min-height:100vh;display:grid;place-content:center;gap:12px;padding:16px;background:var(--bg);color:var(--text);font:16px -apple-system,Segoe UI,Roboto,Arial,sans-serif}
+a.item{display:block;padding:14px 28px;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--accent);text-decoration:none;text-align:center}
+a.item:hover{border-color:var(--accent)}
+button{justify-self:center;background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:4px 12px;font-size:12px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+</style>
+<script>try{var t=localStorage.getItem("gielda_theme");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
+</head>
 <body>
-<a href="gielda-live.html">📈 Giełda na żywo – Nasdaq 100 · S&amp;P 500 · VIX</a>
-<a href="gpw-wig.html">🇵🇱 GPW – WIG20 · mWIG40</a>
-<a href="analiza.html">🔎 Analiza dowolnego instrumentu – Nasdaq 100 · S&amp;P 500 · WIG20 · mWIG40</a>
-<a href="zloto-pln.html">🥇 Złoto w PLN</a>
+<a class="item" href="gielda-live.html">📈 Giełda na żywo – Nasdaq 100 · S&amp;P 500 · VIX</a>
+<a class="item" href="gpw-wig.html">🇵🇱 GPW – WIG20 · mWIG40</a>
+<a class="item" href="analiza.html">🔎 Analiza dowolnego instrumentu – Nasdaq 100 · S&amp;P 500 · WIG20 · mWIG40</a>
+<a class="item" href="zloto-pln.html">🥇 Złoto w PLN</a>
+<button id="theme-toggle"></button>
+<script>
+(function () {
+  var b = document.getElementById("theme-toggle");
+  function cur() { return document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark"; }
+  function label() { b.textContent = cur() === "light" ? "🌙 Ciemny" : "☀ Jasny"; }
+  b.addEventListener("click", function () {
+    var n = cur() === "light" ? "dark" : "light";
+    document.documentElement.setAttribute("data-theme", n);
+    try { localStorage.setItem("gielda_theme", n); } catch (e) {}
+    label();
+  });
+  label();
+})();
+</script>
 </body></html>
